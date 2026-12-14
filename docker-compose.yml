@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: sales-agent-db
+    environment:
+      POSTGRES_DB: sales_agent
+      POSTGRES_USER: sales_agent
+      POSTGRES_PASSWORD: sales_agent_dev
+    ports:
+      - "5433:5432"
+    volumes:
+      - sales_agent_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sales_agent -d sales_agent"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  backend:
+    build: ./backend
+    container_name: sales-agent-api
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql+psycopg://sales_agent:sales_agent_dev@db:5432/sales_agent
+    ports: ["8000:8000"]
+    depends_on:
+      db:
+        condition: service_healthy
+  frontend:
+    build: ./frontend
+    container_name: sales-agent-web
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports: ["3000:3000"]
+    depends_on: [backend]
+volumes:
+  sales_agent_pgdata:
