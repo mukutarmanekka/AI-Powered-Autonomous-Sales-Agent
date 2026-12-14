@@ -6,13 +6,13 @@ A functional autonomous sales agent demonstration for a Zoho CRM reference workf
 - Frontend: Next.js + TypeScript
 - Backend: FastAPI + SQLAlchemy
 - Database: PostgreSQL in Docker
-- AI: OpenAI-compatible Chat Completions tool calling, with deterministic local fallback
-- Retrieval: OpenAI embeddings + FAISS, with deterministic token-hash fallback when no key is configured
+- AI: DeepSeek Chat Completions (`deepseek-flash`) with function/tool calling and deterministic local fallback
+- Retrieval: FAISS with deterministic token-hash vectors; retrieval remains available without a second paid embedding API
 - Scheduling: APScheduler (in-app follow-up queue only)
 - Analytics: PostgreSQL + Pandas
 
 ## Run locally
-1. Copy .env.example to .env and optionally configure an LLM API key.
+1. Copy .env.example to .env and set `DEEPSEEK_API_KEY`; `DEEPSEEK_MODEL` defaults to `deepseek-flash`.
 2. Run `docker compose up --build -d`.
 3. Frontend: http://localhost:3000
 4. API docs: http://localhost:8000/docs
@@ -24,7 +24,7 @@ A functional autonomous sales agent demonstration for a Zoho CRM reference workf
 - Retrieve Zoho CRM India plan catalogue with official-source metadata
 - Search product knowledge with FAISS vector retrieval
 - Run deterministic, auditable discovery-completeness qualification
-- OpenAI function/tool calling for product retrieval, qualification, demo requests, follow-ups, opt-out and escalation when a key is configured
+- DeepSeek function/tool calling for product retrieval, qualification, demo requests, follow-ups, opt-out and escalation when a key is configured
 - Create demo requests pending human confirmation
 - Schedule consent-gated in-app follow-ups and move due items into an in-app review queue
 - Record human escalation requests and opt-outs

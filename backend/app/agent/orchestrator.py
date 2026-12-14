@@ -101,9 +101,9 @@ def execute_tool(name: str, args: dict, lead: Lead, db: Session) -> dict:
     raise ValueError(f"Unknown agent tool: {name}")
 
 def run_agent(history: list[dict[str, str]], user_message: str, lead: Lead, db: Session) -> tuple[str, list[str]]:
-    if not settings.openai_api_key:
+    if not settings.deepseek_api_key:
         return fallback_reply(user_message), []
-    client = OpenAI(api_key=settings.openai_api_key)
+    client = OpenAI(api_key=settings.deepseek_api_key, base_url="https://api.deepseek.com")
     try:
         retrieved = search_products(user_message, 3)
         _event(db, lead, "product_knowledge_retrieved", {"query": user_message, "result_ids": [item["id"] for item in retrieved]})
@@ -119,7 +119,7 @@ def run_agent(history: list[dict[str, str]], user_message: str, lead: Lead, db: 
     executed = []
     try:
         for _ in range(3):
-            response = client.chat.completions.create(model=settings.openai_model, messages=messages, tools=TOOLS, tool_choice="auto", temperature=0.2)
+            response = client.chat.completions.create(model=settings.deepseek_model, messages=messages, tools=TOOLS, tool_choice="auto", temperature=0.2, extra_body={"thinking": {"type": "disabled"}})
             assistant_message = response.choices[0].message
             if not assistant_message.tool_calls:
                 return assistant_message.content or fallback_reply(user_message), executed

@@ -2,8 +2,6 @@ import hashlib
 import re
 import numpy as np
 import faiss
-from openai import OpenAI
-from app.core.config import settings
 from app.services.catalog import PRODUCTS, CATALOG_SOURCE
 
 def _hashed_embedding(text: str, dimensions: int = 512) -> np.ndarray:
@@ -22,7 +20,6 @@ class ProductKnowledgeBase:
         self.documents = []
         self.index = None
         self.mode = None
-        self.client = None
 
     def _build_documents(self):
         docs = []
@@ -37,27 +34,13 @@ class ProductKnowledgeBase:
             docs.append({"id": plan["id"], "title": plan["name"], "content": text, "source": CATALOG_SOURCE["url"]})
         self.documents = docs
 
-    def _openai_embeddings(self, texts):
-        if self.client is None:
-            self.client = OpenAI(api_key=settings.openai_api_key)
-        response = self.client.embeddings.create(model="text-embedding-3-small", input=texts)
-        return np.asarray([item.embedding for item in response.data], dtype=np.float32)
-
     def _ensure_index(self):
         if self.index is not None:
             return
         self._build_documents()
         texts = [doc["content"] for doc in self.documents]
-        if settings.openai_api_key:
-            try:
-                vectors = self._openai_embeddings(texts)
-                self.mode = "openai_text_embedding_3_small"
-            except Exception:
-                vectors = np.asarray([_hashed_embedding(text) for text in texts], dtype=np.float32)
-                self.mode = "deterministic_token_hash_fallback"
-        else:
-            vectors = np.asarray([_hashed_embedding(text) for text in texts], dtype=np.float32)
-            self.mode = "deterministic_token_hash_fallback"
+        vectors = np.asarray([_hashed_embedding(text) for text in texts], dtype=np.float32)
+        self.mode = "deterministic_token_hash"
         faiss.normalize_L2(vectors)
         self.index = faiss.IndexFlatIP(vectors.shape[1])
         self.index.add(vectors)
@@ -66,17 +49,7 @@ class ProductKnowledgeBase:
         if not query or not query.strip():
             return []
         self._ensure_index()
-        if self.mode == "openai_text_embedding_3_small":
-            try:
-                query_vector = self._openai_embeddings([query])
-            except Exception:
-                self.index = None
-                self.mode = None
-                self.client = None
-                self._ensure_index()
-                query_vector = np.asarray([_hashed_embedding(query)], dtype=np.float32)
-        else:
-            query_vector = np.asarray([_hashed_embedding(query)], dtype=np.float32)
+        query_vector = np.asarray([_hashed_embedding(query)], dtype=np.float32)
         faiss.normalize_L2(query_vector)
         scores, indices = self.index.search(query_vector, min(max(top_k, 1), len(self.documents)))
         results = []

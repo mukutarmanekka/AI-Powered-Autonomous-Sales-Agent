@@ -1,5 +1,3 @@
-from openai import OpenAI
-from app.core.config import settings
 from app.services.catalog import PRODUCTS, CATALOG_SOURCE
 
 SYSTEM_PROMPT = """You are SalesPilot, an honest B2B sales assistant for a Zoho CRM reference workflow.
@@ -35,15 +33,4 @@ def fallback_reply(message: str) -> str:
     return "Thanks for sharing that. To recommend the right option, could you tell me about your company, team size, budget, the workflow you're trying to improve, and your expected timeline?"
 
 def generate_reply(history: list[dict[str, str]], user_message: str) -> str:
-    if not settings.openai_api_key:
-        return fallback_reply(user_message)
-    try:
-        client = OpenAI(api_key=settings.openai_api_key)
-        catalogue_context = {"source": CATALOG_SOURCE, "plans": PRODUCTS}
-        messages = [{"role": "system", "content": SYSTEM_PROMPT + "\nVerified product catalogue snapshot:\n" + str(catalogue_context)}]
-        messages.extend(history[-12:])
-        messages.append({"role": "user", "content": user_message})
-        result = client.chat.completions.create(model=settings.openai_model, messages=messages, temperature=0.2)
-        return result.choices[0].message.content or fallback_reply(user_message)
-    except Exception:
-        return "I'm having trouble reaching the AI service right now. I can still share the locally stored Zoho CRM plan information or arrange a human sales review."
+    return fallback_reply(user_message)
