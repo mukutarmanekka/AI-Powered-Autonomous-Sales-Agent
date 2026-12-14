@@ -4,7 +4,7 @@ Prices are INR per user/month; taxes may apply. Verify the source before quoting
 CATALOG_SOURCE = {
     "name": "Zoho CRM India official edition comparison",
     "url": "https://www.zoho.com/crm/complete-feature-list.html",
-    "last_updated_by_publisher": "2026-05-12",
+    "publisher_update_date": "not displayed on retrieved comparison page",
     "verified_at": "2026-12-14",
     "currency": "INR",
     "tax_note": "Local taxes (including GST) are additional.",

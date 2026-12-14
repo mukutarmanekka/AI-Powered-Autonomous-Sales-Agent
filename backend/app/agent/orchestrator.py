@@ -6,10 +6,12 @@ from app.core.config import settings
 from app.models import Lead, FollowUp, DemoBooking, HumanEscalation, ActionEvent
 from app.services.catalog import PRODUCTS, CATALOG_SOURCE
 from app.services.qualification import qualify_lead
+from app.services.knowledge_base import search_products
 from app.agent.sales_agent import SYSTEM_PROMPT, fallback_reply
 
 TOOLS = [
     {"type": "function", "function": {"name": "get_zoho_crm_plans", "description": "Retrieve official-source Zoho CRM India plan details and prices.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "search_product_knowledge", "description": "Search the Zoho CRM product knowledge base for relevant plan details.", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "qualify_current_lead", "description": "Calculate and persist this lead's discovery-completeness score.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "schedule_in_app_followup", "description": "Schedule an in-app follow-up only. Requires explicit consent. No email or SMS is sent.", "parameters": {"type": "object", "properties": {"scheduled_at": {"type": "string", "description": "Future ISO-8601 datetime including timezone."}, "message": {"type": "string"}}, "required": ["scheduled_at", "message"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "request_demo", "description": "Record a demo request pending human confirmation. Do not claim a calendar booking is confirmed.", "parameters": {"type": "object", "properties": {"requested_for": {"type": "string", "description": "Future ISO-8601 datetime including timezone."}, "notes": {"type": "string"}}, "required": ["requested_for"], "additionalProperties": False}}},
@@ -33,6 +35,12 @@ def execute_tool(name: str, args: dict, lead: Lead, db: Session) -> dict:
         _event(db, lead, "product_catalog_retrieved", {"plan_count": len(PRODUCTS), "source": CATALOG_SOURCE["url"]})
         db.commit()
         return {"source": CATALOG_SOURCE, "plans": PRODUCTS}
+
+    if name == "search_product_knowledge":
+        results = search_products(str(args["query"]), 3)
+        _event(db, lead, "product_knowledge_retrieved", {"query": str(args["query"]), "result_ids": [item["id"] for item in results]})
+        db.commit()
+        return {"results": results}
 
     if name == "qualify_current_lead":
         result = qualify_lead(lead)
@@ -96,7 +104,16 @@ def run_agent(history: list[dict[str, str]], user_message: str, lead: Lead, db: 
     if not settings.openai_api_key:
         return fallback_reply(user_message), []
     client = OpenAI(api_key=settings.openai_api_key)
-    messages = [{"role": "system", "content": SYSTEM_PROMPT + "\nYou can call server tools to perform actions. Use tools for any real state change. Ask the user for missing required information before calling a tool. Never imply a request is confirmed when the tool returns a pending status. Follow-up scheduling requires consent. Do not send external communications.\nOfficial-source catalogue snapshot: " + json.dumps({"source": CATALOG_SOURCE, "plans": PRODUCTS})}]
+    try:
+        retrieved = search_products(user_message, 3)
+        _event(db, lead, "product_knowledge_retrieved", {"query": user_message, "result_ids": [item["id"] for item in retrieved]})
+        db.commit()
+    except Exception:
+        retrieved = []
+    retrieval_context = json.dumps(retrieved, default=str)
+    catalogue_context = json.dumps({"source": CATALOG_SOURCE, "plans": PRODUCTS})
+    system_message = SYSTEM_PROMPT + "\nUse the retrieved knowledge first and cite its source in your answer when relevant.\nYou can call server tools to perform actions. Use tools for any real state change. Ask the user for missing required information before calling a tool. Never imply a request is confirmed when the tool returns a pending status. Follow-up scheduling requires consent. Do not send external communications.\nRetrieved product knowledge: " + retrieval_context + "\nOfficial-source catalogue snapshot: " + catalogue_context
+    messages = [{"role": "system", "content": system_message}]
     messages.extend(history[-12:])
     messages.append({"role": "user", "content": user_message})
     executed = []

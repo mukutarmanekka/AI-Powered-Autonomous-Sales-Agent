@@ -1,11 +1,14 @@
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, File, UploadFile
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models import Lead, Conversation, Message, ActionEvent, FollowUp, DemoBooking, HumanEscalation
-from app.schemas.sales import LeadCreate, LeadOut, ChatRequest, ChatResponse, QualificationOut, FollowUpCreate, DemoBookingCreate, HumanEscalationCreate
+from app.schemas.sales import LeadCreate, LeadOut, ChatRequest, ChatResponse, QualificationOut, FollowUpCreate, DemoBookingCreate, HumanEscalationCreate, ConversionConfirm
 from app.services.catalog import PRODUCTS, CATALOG_SOURCE
 from app.services.qualification import qualify_lead
+from app.services.knowledge_base import search_products
+from app.services.analytics import build_sales_summary
+from app.services.lead_import import parse_leads_csv
 from app.agent.orchestrator import run_agent
 
 router = APIRouter()
@@ -26,6 +29,14 @@ def require_future_aware_datetime(value: datetime, label: str):
 def get_products():
     return {"source": CATALOG_SOURCE, "plans": PRODUCTS}
 
+@router.get("/knowledge/search")
+def search_knowledge(q: str = Query(min_length=2), top_k: int = Query(default=3, ge=1, le=5)):
+    return {"query": q, "results": search_products(q, top_k)}
+
+@router.get("/analytics/summary")
+def analytics_summary(db: Session = Depends(get_db)):
+    return build_sales_summary(db)
+
 @router.get("/leads", response_model=list[LeadOut])
 def list_leads(db: Session = Depends(get_db)):
     return db.query(Lead).order_by(Lead.created_at.desc()).all()
@@ -40,6 +51,33 @@ def create_lead(payload: LeadCreate, db: Session = Depends(get_db)):
     db.refresh(lead)
     return lead
 
+@router.post("/leads/import")
+async def import_leads(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Upload a .csv file.")
+    raw = await file.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="CSV exceeds the 2 MB import limit.")
+    try:
+        content = raw.decode("utf-8-sig")
+        rows, errors = parse_leads_csv(content)
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    imported = 0
+    skipped = 0
+    for item in rows:
+        if db.query(Lead).filter(Lead.email == item["email"]).first():
+            skipped += 1
+            errors.append(f"Duplicate email skipped: {item['email']}")
+            continue
+        lead = Lead(**item)
+        db.add(lead)
+        db.flush()
+        db.add(ActionEvent(lead_id=lead.id, action_type="lead_imported", status="completed", details={"source": "csv_import", "consent_to_follow_up": lead.consent_to_follow_up}))
+        imported += 1
+    db.commit()
+    return {"imported": imported, "skipped": skipped, "errors": errors, "message": f"Imported {imported} leads; skipped {skipped} duplicates."}
+
 @router.post("/leads/{lead_id}/qualify", response_model=QualificationOut)
 def qualify(lead_id: int, db: Session = Depends(get_db)):
     lead = get_lead_or_404(lead_id, db)
@@ -49,6 +87,14 @@ def qualify(lead_id: int, db: Session = Depends(get_db)):
     db.add(ActionEvent(lead_id=lead.id, action_type="lead_qualified", status="completed", details={"score": result["score"], "status": result["status"], "score_type": result["score_type"], "missing_information": result["missing_information"]}))
     db.commit()
     return result
+
+@router.post("/leads/{lead_id}/conversion")
+def confirm_conversion(lead_id: int, payload: ConversionConfirm, db: Session = Depends(get_db)):
+    lead = get_lead_or_404(lead_id, db)
+    lead.status = "converted"
+    db.add(ActionEvent(lead_id=lead.id, action_type="conversion_confirmed", status="completed", details={"source": "human_confirmed", "confirmation_reference": payload.confirmation_reference}))
+    db.commit()
+    return {"lead_id": lead.id, "status": "converted", "verified": True, "source": "human_confirmed"}
 
 @router.get("/leads/{lead_id}/events")
 def list_lead_events(lead_id: int, db: Session = Depends(get_db)):

@@ -9,7 +9,7 @@ Lead ingestion → discovery conversation → qualification → product recommen
 ## Zoho CRM product knowledge
 The catalogue snapshot is sourced from Zoho's official India edition comparison:
 https://www.zoho.com/crm/complete-feature-list.html
-Publisher page last-updated date shown: 12 May 2026. Snapshot recorded: 14 December 2026.
+The retrieved comparison page did not display a publisher update date. Snapshot verified: 14 December 2026.
 Prices in INR per user/month:
 - Free: up to 3 users
 - Standard: ₹800 annual billing / ₹1,300 monthly billing

@@ -1,0 +1,4 @@
+name,email,company,team_size,budget,need,timeline,consent_to_follow_up
+Ananya Verma,ananya@example.test,Northstar Labs,12,"INR 2500 per user/month",CRM automation,30 days,false
+Rohan Das,rohan@example.test,BluePeak Analytics,5,"INR 1000 per user/month",Lead tracking,60 days,false
+Ishita Roy,ishita@example.test,Orbit Retail,45,"INR 5000 per user/month",Territory and AI sales insights,90 days,false

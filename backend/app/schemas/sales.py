@@ -59,3 +59,6 @@ class DemoBookingCreate(BaseModel):
 class HumanEscalationCreate(BaseModel):
     reason: str = Field(min_length=5, max_length=2000)
     priority: str = Field(default="normal", pattern="^(low|normal|high)$")
+
+class ConversionConfirm(BaseModel):
+    confirmation_reference: str = Field(min_length=4, max_length=160)
