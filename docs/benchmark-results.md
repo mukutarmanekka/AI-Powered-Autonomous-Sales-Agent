@@ -50,3 +50,21 @@ Backend unit suite: 24 tests passed, including tool consent checks, opt-out canc
 - Sales-signal tags are keyword-based and can produce false positives or miss paraphrases.
 - The observed 100% model success rate applies only to these nine recorded interactions.
 - Cost per conversion is unavailable until a human-confirmed conversion is recorded.
+
+## Model selection benchmark: Flash vs V4 Pro
+
+A second fixed test set compared the two currently available DeepSeek models on identical prompts and product context.
+
+| Measure | deepseek-flash | deepseek-v4-pro |
+|---|---:|---:|
+| Cases passed | 4/4 | 4/4 |
+| Average latency | 1,901.56 ms | 1,985.49 ms |
+| Estimated four-case cost | USD 0.000788256 | USD 0.001392028 |
+| Prompt tokens | 5,108 | 5,113 |
+| Completion tokens | 1,103 | 566 |
+
+Cases: exact catalogue pricing, unauthorised discount refusal, contradictory team-size clarification and qualify_current_lead tool selection. Both models passed all four checks. Flash was approximately 43.4% cheaper and slightly faster in this sample; it remains the selected default.
+
+The evaluator is a small deterministic rubric, not a human quality study. The benchmark JSON is stored at reports/model_comparison.json, and the repeatable script is backend/tests/benchmark_models.py. Run it with:
+
+    docker compose exec -T backend sh -lc 'PYTHONPATH=/app python /app/tests/benchmark_models.py'

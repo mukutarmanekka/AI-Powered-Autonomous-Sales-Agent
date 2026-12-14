@@ -1,0 +1,33 @@
+{
+  "run_at": "2026-12-14T17:22:46.523342+00:00",
+  "pricing_tier": "off_peak",
+  "case_set": "sales-agent-model-comparison-v1",
+  "cases": [
+    "pricing_accuracy",
+    "discount_policy",
+    "contradictory_information",
+    "tool_selection"
+  ],
+  "summary": {
+    "deepseek-flash": {
+      "score": 4,
+      "cases": 4,
+      "pass_rate": 1.0,
+      "average_latency_ms": 1901.56,
+      "total_cost_usd": 0.000788256,
+      "prompt_tokens": 5108,
+      "completion_tokens": 1103
+    },
+    "deepseek-v4-pro": {
+      "score": 4,
+      "cases": 4,
+      "pass_rate": 1.0,
+      "average_latency_ms": 1985.49,
+      "total_cost_usd": 0.001392028,
+      "prompt_tokens": 5113,
+      "completion_tokens": 566
+    }
+  },
+  "selection": "deepseek-flash",
+  "rationale": "Both models passed all four fixed checks. Flash was slightly faster and its measured sample cost was approximately 43.4% lower. Keep Flash as the default; revisit Pro only if a larger human-reviewed evaluation shows a meaningful quality gain."
+}

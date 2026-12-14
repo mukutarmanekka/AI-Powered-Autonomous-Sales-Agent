@@ -19,10 +19,24 @@ The workflow needs responsive conversational turns and structured tool calling a
 
 | Option | Strength | Trade-off for this assignment |
 |---|---|---|
-| DeepSeek Flash | Low published token rates; tool calling; OpenAI-compatible client | Vendor dependency; evaluate answer quality on the actual Zoho CRM tasks |
-| DeepSeek V4 Pro | Higher-capability alternative in the same API family | Higher token cost; no need to use it for routine discovery unless evaluation shows Flash is insufficient |
+| DeepSeek Flash | Low published token rates; tool calling; OpenAI-compatible client | Vendor dependency; validate answer quality on the actual Zoho CRM tasks |
+| DeepSeek V4 Pro | Higher-capability alternative in the same API family | Higher token cost; benchmarked on the same fixed task set before selection |
 | OpenAI GPT models | Mature tooling ecosystem and broad model choices | Would require a separate API account/billing; not required by the assignment |
 | Deterministic fallback | No external dependency; predictable safety responses | Limited conversation quality and contextual reasoning |
+
+## Fixed-task model comparison
+
+A repeatable four-case benchmark compared deepseek-flash and deepseek-v4-pro using the same product catalogue, system prompt and temperature. The checks covered pricing facts, unauthorised discount handling, contradictory team-size clarification and tool selection.
+
+| Measure | deepseek-flash | deepseek-v4-pro |
+|---|---:|---:|
+| Cases passed | 4/4 (100%) | 4/4 (100%) |
+| Average latency | 1,901.56 ms | 1,985.49 ms |
+| Estimated cost for four cases | USD 0.000788256 | USD 0.001392028 |
+| Prompt tokens | 5,108 | 5,113 |
+| Completion tokens | 1,103 | 566 |
+
+Both models passed this small fixed test set. Flash was slightly faster and approximately 43.4% less expensive in this sample, so it remains the default. This is a four-case prototype benchmark, not a broad quality evaluation; human-reviewed repeated tests may change the decision.
 
 ## Retrieval decision
 
@@ -40,7 +54,7 @@ The estimator records cache-hit tokens when returned by the API and infers cache
 
 ## Measurement status
 
-The first live smoke test recorded 2,234 prompt tokens, 552 completion tokens, 4.40 seconds agent-turn latency and estimated cost USD 0.0006663. A later assignment scenario run recorded nine successful interactions, 2,706 ms average agent-turn latency, 4,402 ms p95, 25,258 prompt tokens, 3,276 completion tokens and estimated total cost USD 0.00502048. The six live mandatory scenarios passed; provider failure was covered by an injected automated test. These are small prototype observations, not a statistically representative or competing-model benchmark. See docs/benchmark-results.md.
+The first live smoke test recorded 2,234 prompt tokens, 552 completion tokens, 4.40 seconds agent-turn latency and estimated cost USD 0.0006663. A later assignment scenario run recorded nine successful interactions, 2,706 ms average agent-turn latency, 4,402 ms p95, 25,258 prompt tokens, 3,276 completion tokens and estimated total cost USD 0.00502048. The six live mandatory scenarios passed; provider failure was covered by an injected automated test. The separate four-case Flash vs V4 Pro comparison passed all four checks for both models; Flash was slightly faster and lower cost in this sample. These are small prototype observations, not statistically representative production benchmarks. See docs/benchmark-results.md and reports/model_comparison.json.
 
 ## Official references
 

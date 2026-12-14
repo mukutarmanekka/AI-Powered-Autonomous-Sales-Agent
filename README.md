@@ -34,6 +34,7 @@ A functional autonomous sales agent demonstration for a Zoho CRM reference workf
 ## Validation
 - Backend unit suite: docker compose exec -T backend python -m unittest discover -s tests -v
 - Live scenario harness: python scripts/run_demo_scenarios.py
+- Model comparison: docker compose exec -T backend sh -lc 'PYTHONPATH=/app python /app/tests/benchmark_models.py'
 - Demo instructions: docs/demo-runbook.md
 
 ## Safety and scope
