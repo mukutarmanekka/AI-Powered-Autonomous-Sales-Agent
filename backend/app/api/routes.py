@@ -1,16 +1,30 @@
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.db.session import get_db
-from app.models import Lead, Conversation, Message
-from app.schemas.sales import LeadCreate, LeadOut, ChatRequest, ChatResponse
-from app.services.catalog import PRODUCTS
-from app.agent.sales_agent import generate_reply
+from app.models import Lead, Conversation, Message, ActionEvent, FollowUp, DemoBooking, HumanEscalation
+from app.schemas.sales import LeadCreate, LeadOut, ChatRequest, ChatResponse, QualificationOut, FollowUpCreate, DemoBookingCreate, HumanEscalationCreate
+from app.services.catalog import PRODUCTS, CATALOG_SOURCE
+from app.services.qualification import qualify_lead
+from app.agent.orchestrator import run_agent
 
 router = APIRouter()
 
+def get_lead_or_404(lead_id: int, db: Session):
+    lead = db.get(Lead, lead_id)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    return lead
+
+def require_future_aware_datetime(value: datetime, label: str):
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise HTTPException(status_code=400, detail=f"{label} must include a timezone")
+    if value.astimezone(timezone.utc) <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail=f"{label} must be in the future")
+
 @router.get("/products")
 def get_products():
-    return PRODUCTS
+    return {"source": CATALOG_SOURCE, "plans": PRODUCTS}
 
 @router.get("/leads", response_model=list[LeadOut])
 def list_leads(db: Session = Depends(get_db)):
@@ -20,40 +34,123 @@ def list_leads(db: Session = Depends(get_db)):
 def create_lead(payload: LeadCreate, db: Session = Depends(get_db)):
     lead = Lead(**payload.model_dump())
     db.add(lead)
+    db.flush()
+    db.add(ActionEvent(lead_id=lead.id, action_type="lead_created", status="completed", details={"company": lead.company, "consent_to_follow_up": lead.consent_to_follow_up}))
     db.commit()
     db.refresh(lead)
     return lead
 
+@router.post("/leads/{lead_id}/qualify", response_model=QualificationOut)
+def qualify(lead_id: int, db: Session = Depends(get_db)):
+    lead = get_lead_or_404(lead_id, db)
+    result = qualify_lead(lead)
+    lead.score = result["score"]
+    lead.status = result["status"]
+    db.add(ActionEvent(lead_id=lead.id, action_type="lead_qualified", status="completed", details={"score": result["score"], "status": result["status"], "score_type": result["score_type"], "missing_information": result["missing_information"]}))
+    db.commit()
+    return result
+
+@router.get("/leads/{lead_id}/events")
+def list_lead_events(lead_id: int, db: Session = Depends(get_db)):
+    get_lead_or_404(lead_id, db)
+    events = db.query(ActionEvent).filter(ActionEvent.lead_id == lead_id).order_by(ActionEvent.created_at.desc()).all()
+    return [{"id": event.id, "action_type": event.action_type, "status": event.status, "details": event.details, "created_at": event.created_at} for event in events]
+
+@router.post("/leads/{lead_id}/followups")
+def schedule_followup(lead_id: int, payload: FollowUpCreate, db: Session = Depends(get_db)):
+    lead = get_lead_or_404(lead_id, db)
+    if lead.do_not_contact or not lead.consent_to_follow_up:
+        raise HTTPException(status_code=409, detail="Follow-up requires explicit consent and an active contact status")
+    require_future_aware_datetime(payload.scheduled_at, "scheduled_at")
+    followup = FollowUp(lead_id=lead.id, scheduled_at=payload.scheduled_at, channel="in_app", message=payload.message, status="scheduled")
+    db.add(followup)
+    db.flush()
+    db.add(ActionEvent(lead_id=lead.id, action_type="followup_scheduled", status="completed", details={"followup_id": followup.id, "scheduled_at": payload.scheduled_at.isoformat(), "channel": "in_app"}))
+    db.commit()
+    return {"id": followup.id, "lead_id": lead.id, "scheduled_at": followup.scheduled_at, "channel": followup.channel, "status": followup.status, "message": followup.message}
+
+@router.get("/leads/{lead_id}/followups")
+def list_followups(lead_id: int, db: Session = Depends(get_db)):
+    get_lead_or_404(lead_id, db)
+    rows = db.query(FollowUp).filter(FollowUp.lead_id == lead_id).order_by(FollowUp.scheduled_at.asc()).all()
+    return [{"id": row.id, "scheduled_at": row.scheduled_at, "channel": row.channel, "message": row.message, "status": row.status} for row in rows]
+
+@router.post("/leads/{lead_id}/demo-bookings")
+def request_demo_booking(lead_id: int, payload: DemoBookingCreate, db: Session = Depends(get_db)):
+    lead = get_lead_or_404(lead_id, db)
+    require_future_aware_datetime(payload.requested_for, "requested_for")
+    booking = DemoBooking(lead_id=lead.id, requested_for=payload.requested_for, status="requested", notes=payload.notes)
+    db.add(booking)
+    db.flush()
+    db.add(ActionEvent(lead_id=lead.id, action_type="demo_booking_requested", status="completed", details={"booking_id": booking.id, "requested_for": payload.requested_for.isoformat(), "confirmation": "pending_human_confirmation"}))
+    db.commit()
+    return {"id": booking.id, "lead_id": lead.id, "requested_for": booking.requested_for, "status": booking.status, "message": "Demo request recorded; a human representative must confirm availability. No calendar event has been created."}
+
+@router.get("/leads/{lead_id}/demo-bookings")
+def list_demo_bookings(lead_id: int, db: Session = Depends(get_db)):
+    get_lead_or_404(lead_id, db)
+    rows = db.query(DemoBooking).filter(DemoBooking.lead_id == lead_id).order_by(DemoBooking.created_at.desc()).all()
+    return [{"id": row.id, "requested_for": row.requested_for, "status": row.status, "notes": row.notes} for row in rows]
+
+@router.post("/leads/{lead_id}/escalations")
+def create_escalation(lead_id: int, payload: HumanEscalationCreate, db: Session = Depends(get_db)):
+    lead = get_lead_or_404(lead_id, db)
+    escalation = HumanEscalation(lead_id=lead.id, reason=payload.reason, priority=payload.priority, status="open")
+    db.add(escalation)
+    db.flush()
+    db.add(ActionEvent(lead_id=lead.id, action_type="human_escalation_created", status="completed", details={"escalation_id": escalation.id, "priority": escalation.priority, "reason": escalation.reason}))
+    db.commit()
+    return {"id": escalation.id, "lead_id": lead.id, "reason": escalation.reason, "priority": escalation.priority, "status": escalation.status, "message": "Escalation recorded in the local sales queue; no external notification was sent."}
+
+@router.get("/leads/{lead_id}/escalations")
+def list_escalations(lead_id: int, db: Session = Depends(get_db)):
+    get_lead_or_404(lead_id, db)
+    rows = db.query(HumanEscalation).filter(HumanEscalation.lead_id == lead_id).order_by(HumanEscalation.created_at.desc()).all()
+    return [{"id": row.id, "reason": row.reason, "priority": row.priority, "status": row.status, "created_at": row.created_at} for row in rows]
+
 @router.post("/leads/{lead_id}/opt-out", response_model=LeadOut)
 def opt_out(lead_id: int, db: Session = Depends(get_db)):
-    lead = db.get(Lead, lead_id)
-    if not lead:
-        raise HTTPException(status_code=404, detail="Lead not found")
+    lead = get_lead_or_404(lead_id, db)
     lead.do_not_contact = True
     lead.consent_to_follow_up = False
+    lead.status = "do_not_contact"
+    cancelled = 0
     for followup in lead.followups:
-        if followup.status == "scheduled": followup.status = "cancelled"
-    db.commit(); db.refresh(lead)
+        if followup.status == "scheduled":
+            followup.status = "cancelled"
+            cancelled += 1
+    db.add(ActionEvent(lead_id=lead.id, action_type="opt_out_recorded", status="completed", details={"cancelled_followups": cancelled}))
+    db.commit()
+    db.refresh(lead)
     return lead
 
 @router.post("/leads/{lead_id}/chat", response_model=ChatResponse)
 def chat(lead_id: int, payload: ChatRequest, db: Session = Depends(get_db)):
-    lead = db.get(Lead, lead_id)
-    if not lead: raise HTTPException(status_code=404, detail="Lead not found")
+    lead = get_lead_or_404(lead_id, db)
     conversation = db.get(Conversation, payload.conversation_id) if payload.conversation_id else None
-    if conversation and conversation.lead_id != lead_id: raise HTTPException(status_code=400, detail="Conversation does not belong to this lead")
+    if conversation and conversation.lead_id != lead_id:
+        raise HTTPException(status_code=400, detail="Conversation does not belong to this lead")
     if not conversation:
-        conversation = Conversation(lead_id=lead_id); db.add(conversation); db.flush()
+        conversation = Conversation(lead_id=lead_id)
+        db.add(conversation)
+        db.flush()
     history = [{"role": m.role, "content": m.content} for m in conversation.messages]
-    reply = generate_reply(history, payload.message)
+    reply, agent_actions = run_agent(history, payload.message, lead, db)
     conversation.messages.append(Message(role="user", content=payload.message))
     conversation.messages.append(Message(role="assistant", content=reply))
-    actions = []
+    actions = list(agent_actions)
     lowered = payload.message.lower()
-    if any(x in lowered for x in ["stop", "unsubscribe", "don't contact", "do not contact"]):
-        lead.do_not_contact = True; lead.consent_to_follow_up = False
+    if not lead.do_not_contact and any(x in lowered for x in ["stop", "unsubscribe", "don't contact", "do not contact"]):
+        lead.do_not_contact = True
+        lead.consent_to_follow_up = False
+        lead.status = "do_not_contact"
+        cancelled = 0
         for followup in lead.followups:
-            if followup.status == "scheduled": followup.status = "cancelled"
+            if followup.status == "scheduled":
+                followup.status = "cancelled"
+                cancelled += 1
         actions.append("opt_out_recorded")
+        db.add(ActionEvent(lead_id=lead.id, action_type="opt_out_recorded", status="completed", details={"source": "chat", "cancelled_followups": cancelled}))
+    db.add(ActionEvent(lead_id=lead.id, action_type="conversation_turn", status="completed", details={"conversation_id": conversation.id, "assistant_reply_stored": True, "actions": actions}))
     db.commit()
     return ChatResponse(conversation_id=conversation.id, reply=reply, actions=actions)

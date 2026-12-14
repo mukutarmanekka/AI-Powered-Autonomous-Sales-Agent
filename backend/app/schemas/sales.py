@@ -19,6 +19,7 @@ class LeadOut(BaseModel):
     company: str
     status: str
     score: int
+    consent_to_follow_up: bool
     do_not_contact: bool
     created_at: datetime
 
@@ -30,3 +31,31 @@ class ChatResponse(BaseModel):
     conversation_id: int
     reply: str
     actions: list[str] = []
+
+class QualificationEvidence(BaseModel):
+    field: str
+    label: str
+    provided: bool
+    points: int
+    value: str | None = None
+
+class QualificationOut(BaseModel):
+    lead_id: int
+    score: int
+    status: str
+    score_type: str
+    evidence: list[QualificationEvidence]
+    missing_information: list[str]
+    recommendation: str
+
+class FollowUpCreate(BaseModel):
+    scheduled_at: datetime
+    message: str = Field(min_length=1, max_length=2000)
+
+class DemoBookingCreate(BaseModel):
+    requested_for: datetime
+    notes: str = Field(default="", max_length=2000)
+
+class HumanEscalationCreate(BaseModel):
+    reason: str = Field(min_length=5, max_length=2000)
+    priority: str = Field(default="normal", pattern="^(low|normal|high)$")
