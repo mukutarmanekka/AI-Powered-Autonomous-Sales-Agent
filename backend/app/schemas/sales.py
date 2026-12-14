@@ -62,3 +62,6 @@ class HumanEscalationCreate(BaseModel):
 
 class ConversionConfirm(BaseModel):
     confirmation_reference: str = Field(min_length=4, max_length=160)
+
+class LostSaleCreate(BaseModel):
+    reason: str = Field(min_length=5, max_length=1000)

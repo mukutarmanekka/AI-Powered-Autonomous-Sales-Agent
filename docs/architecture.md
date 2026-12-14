@@ -1,26 +1,42 @@
 # System Architecture
 
-## Current architecture
-Browser (Next.js) → FastAPI REST API → AI adapter / domain services → SQLAlchemy → PostgreSQL.
+## Deployed demonstration topology
 
-Current capabilities:
-- Lead creation and listing
-- Persistent conversations and messages
-- Official-source Zoho CRM India plan snapshot
-- Deterministic, auditable discovery-completeness qualification
-- Persisted action-event audit trail for lead creation, qualification, conversations and opt-outs
-- Demo booking requests stored as pending human confirmation (no calendar event is fabricated)
-- Consent-gated in-app follow-up scheduling
-- APScheduler moves due follow-ups into the in-app review queue; no external messages are sent
-- Human escalation requests stored in a local sales queue
-- Optional OpenAI-compatible model with deterministic local fallback
+Browser (Next.js 15) → FastAPI REST API → DeepSeek Chat Completions (deepseek-flash) → validated server-side tools and domain services → SQLAlchemy → PostgreSQL.
 
-## Planned extensions
-1. Agent tool registry and server-validated action execution.
-2. Embeddings + FAISS retrieval with source citations.
-3. Dashboard for demo requests, follow-up queue and escalations.
-4. Synthetic evaluation harness and two-model comparison.
-5. Deployment and final technical documentation.
+FAISS provides local product-document retrieval. The current vectorizer is deterministic token hashing, not a neural embedding model. Exact commercial facts are supplied from a separately maintained official-source Zoho CRM India catalogue snapshot.
 
-## Reliability principles
-Verify tool outcomes before reporting success. Validate model-proposed actions server-side. Persist conversation history and action events. Respect opt-outs and cancel scheduled contact. Record model/API failures and expose safe recovery paths. No real customer data or unsolicited external communication is enabled in the assignment demo.
+## Implemented capabilities
+
+- Lead creation, CSV ingestion, duplicate checks and explicit consent capture.
+- Persistent lead conversations and cross-turn conversation history.
+- DeepSeek tool calling for product retrieval, qualification, demo requests, consent-gated follow-ups, opt-out and human escalation.
+- Server-side validation and audit events for every material action.
+- Deterministic discovery-completeness scoring with field-level evidence; this is not a conversion-probability model.
+- Human-confirmed conversion and human-recorded lost-sale disposition with a reason.
+- Consent-gated in-app follow-up queue. APScheduler marks due items for review; no external email/SMS is sent.
+- Product/price catalogue retrieval and FAISS knowledge search.
+- Customer intent, objection and plan-interest signals recorded from inbound messages using transparent keyword rules.
+- AI interaction telemetry: provider/model, status, latency, input/output tokens, cache-hit tokens and estimated cost.
+- Daily management reports persisted in PostgreSQL and automatically surfaced in the dashboard. A UTC 00:05 scheduler refreshes the report; a report is also generated on service startup.
+- Health/readiness endpoints and deterministic fallback responses when the model service is unavailable.
+
+## Scheduled jobs
+
+- Every 30 seconds: move eligible, consented follow-ups into the in-app due queue; cancel any item whose lead has opted out or lacks consent.
+- Daily at 00:05 UTC: generate and persist the management report for the current UTC date.
+
+## Reliability and safety
+
+- Validate all model-proposed tool arguments on the server.
+- Never infer conversion from positive conversation sentiment; conversion requires a human confirmation reference.
+- Do not fabricate demo bookings; demo requests remain pending human confirmation.
+- Respect opt-outs and cancel scheduled follow-ups.
+- Do not send external customer communications in this assignment build.
+- Model failures are logged and receive a safe local fallback response.
+- AI cost is an estimate using published DeepSeek token rates; it is not a billing invoice.
+- Sales-signal tagging is rule-based and should be reviewed before operational use.
+
+## Known boundaries
+
+The application is currently a Docker-hosted local demonstration, not a public production deployment. External CRM synchronization, email/SMS delivery, calendar booking, neural embeddings, and model-based conversion prediction are not implemented.

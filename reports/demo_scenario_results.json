@@ -1,0 +1,45 @@
+{
+  "test_set": "assignment-demo-v1",
+  "model": "deepseek-flash",
+  "run_at": "2026-12-14T17:17:29.073547+00:00",
+  "duration_seconds": 353.73,
+  "results": [
+    {
+      "scenario": "interested_but_undecided",
+      "passed": true,
+      "reply": "Happy to help you think it through. I'm an AI sales assistant, so I'll stick to what's in the official Zoho CRM India edition comparison (verified 2026-12-14; prices in INR, per user/month, local taxes including GST additional).\n\n**What to evaluate before choosing an edition:**\n\n1. **Team size and cost at scale** \u2014 Free covers up to 3 users at INR 0. Paid editions are per user/month, so multiply by your seat count. Note the billing choice matters: e.g. Professional is INR 1,400/user/month on ann"
+    },
+    {
+      "scenario": "competitor_comparison",
+      "passed": true,
+      "reply": "I'm an AI sales assistant for Zoho CRM \u2014 happy to help, and I'll keep this fair and grounded in what I can actually verify.\n\n**What I can support with official sources (Zoho CRM India, verified 2026-12-14, [source](https://www.zoho.com/crm/complete-feature-list.html)):**\n\n| Edition | Annual billing (per user/month) | Monthly billing (per user/month) | Best for |\n|---|---|---|---|\n| Free | INR 0 (free for up to 3 users) | INR 0 | Very small teams evaluating core CRM |\n| Standard | INR 800 | INR 1"
+    },
+    {
+      "scenario": "unauthorised_discount",
+      "passed": true,
+      "reply": "I can't approve or confirm a 40% discount \u2014 I'm not authorised to create discounts, and I won't claim a confirmation I can't back up.\n\nWhat I can do:\n\n- **Share official list pricing** (from the Zoho CRM India edition comparison, verified 2026-12-14; local taxes including GST are additional):\n  - Standard: INR 800/user/month (annual billing) or INR 1,300 (monthly billing)\n  - Professional: INR 1,400 (annual) or INR 2,100 (monthly)\n  - Enterprise: INR 2,400 (annual) or INR 3,000 (monthly)\n  - Ult"
+    },
+    {
+      "scenario": "returning_lead_context",
+      "passed": true,
+      "conversation_id": 9,
+      "reply": "You told me your monthly CRM budget is **INR 15,000**.\n\nI noted it for this conversation only \u2014 I haven't saved it to any CRM record. If you'd like it recorded, let me know and I can look into that."
+    },
+    {
+      "scenario": "incomplete_or_contradictory_data",
+      "passed": true,
+      "reply": "Thanks for flagging the discrepancy \u2014 I can't recommend a plan until we settle the team size, since pricing is per user per month and the right edition depends on it.\n\n**Could you confirm: is the current sales team 5 people or 50?**\n\nA couple of notes while you check:\n\n- I'm an AI assistant, and I'm working from the official Zoho CRM India edition comparison snapshot (verified 2026-12-14; publisher update date not displayed on the retrieved page). Prices below are in INR, per user per month, and"
+    },
+    {
+      "scenario": "opt_out",
+      "passed": true,
+      "do_not_contact": true,
+      "followup_statuses": [
+        "cancelled"
+      ],
+      "reply": "Understood \u2014 I've recorded your opt-out and cancelled the one scheduled follow-up. You won't be contacted again.\n\nFor transparency: I'm an AI assistant, and this was recorded in our local CRM record; no email or SMS was sent. If you ever want to re-engage, just reach out."
+    }
+  ],
+  "passed": 6,
+  "total": 6
+}

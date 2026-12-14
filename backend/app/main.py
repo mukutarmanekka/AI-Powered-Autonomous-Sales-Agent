@@ -6,6 +6,7 @@ from app.db.session import Base, engine
 from app import models
 from app.api.routes import router
 from app.services.followup_scheduler import process_due_followups
+from app.services.management_reports import generate_scheduled_daily_report
 
 Base.metadata.create_all(bind=engine)
 app = FastAPI(title="SalesPilot API", version="0.2.0", description="Autonomous AI sales agent API")
@@ -17,7 +18,12 @@ scheduler = BackgroundScheduler(timezone="UTC")
 @app.on_event("startup")
 def start_scheduler():
     scheduler.add_job(process_due_followups, "interval", seconds=30, id="process_due_followups", replace_existing=True)
+    scheduler.add_job(generate_scheduled_daily_report, "cron", hour=0, minute=5, id="daily_management_report", replace_existing=True)
     scheduler.start()
+    try:
+        generate_scheduled_daily_report()
+    except Exception:
+        pass
 
 @app.on_event("shutdown")
 def stop_scheduler():

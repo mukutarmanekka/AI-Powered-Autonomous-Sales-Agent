@@ -2,13 +2,15 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, File, UploadFile
 from sqlalchemy.orm import Session
 from app.db.session import get_db
-from app.models import Lead, Conversation, Message, ActionEvent, FollowUp, DemoBooking, HumanEscalation
-from app.schemas.sales import LeadCreate, LeadOut, ChatRequest, ChatResponse, QualificationOut, FollowUpCreate, DemoBookingCreate, HumanEscalationCreate, ConversionConfirm
+from app.models import Lead, Conversation, Message, ActionEvent, FollowUp, DemoBooking, HumanEscalation, ManagementReport
+from app.schemas.sales import LeadCreate, LeadOut, ChatRequest, ChatResponse, QualificationOut, FollowUpCreate, DemoBookingCreate, HumanEscalationCreate, ConversionConfirm, LostSaleCreate
 from app.services.catalog import PRODUCTS, CATALOG_SOURCE
 from app.services.qualification import qualify_lead
 from app.services.knowledge_base import search_products
 from app.services.analytics import build_sales_summary
 from app.services.lead_import import parse_leads_csv
+from app.services.management_reports import persist_daily_report
+from app.services.sales_signals import classify_sales_signals
 from app.agent.orchestrator import run_agent
 
 router = APIRouter()
@@ -36,6 +38,27 @@ def search_knowledge(q: str = Query(min_length=2), top_k: int = Query(default=3,
 @router.get("/analytics/summary")
 def analytics_summary(db: Session = Depends(get_db)):
     return build_sales_summary(db)
+
+@router.get("/reports/latest")
+def latest_management_report(db: Session = Depends(get_db)):
+    latest = db.query(ManagementReport).order_by(ManagementReport.report_date.desc()).first()
+    if not latest:
+        return persist_daily_report(db)
+    return {"id": latest.id, **latest.report}
+
+@router.post("/reports/generate")
+def generate_management_report(db: Session = Depends(get_db)):
+    return persist_daily_report(db)
+
+@router.get("/reports")
+def list_management_reports(limit: int = Query(default=7, ge=1, le=30), db: Session = Depends(get_db)):
+    rows = db.query(ManagementReport).order_by(ManagementReport.report_date.desc()).limit(limit).all()
+    return [{"id": row.id, "report_date": row.report_date, "generated_at": row.generated_at, "report": row.report} for row in rows]
+
+@router.get("/followups/due")
+def list_due_followups(db: Session = Depends(get_db)):
+    rows = db.query(FollowUp).filter(FollowUp.status == "due").order_by(FollowUp.scheduled_at.asc()).all()
+    return [{"id": row.id, "lead_id": row.lead_id, "lead_name": db.get(Lead, row.lead_id).name if db.get(Lead, row.lead_id) else "Unknown", "scheduled_at": row.scheduled_at, "channel": row.channel, "message": row.message, "status": row.status} for row in rows]
 
 @router.get("/leads", response_model=list[LeadOut])
 def list_leads(db: Session = Depends(get_db)):
@@ -95,6 +118,16 @@ def confirm_conversion(lead_id: int, payload: ConversionConfirm, db: Session = D
     db.add(ActionEvent(lead_id=lead.id, action_type="conversion_confirmed", status="completed", details={"source": "human_confirmed", "confirmation_reference": payload.confirmation_reference}))
     db.commit()
     return {"lead_id": lead.id, "status": "converted", "verified": True, "source": "human_confirmed"}
+
+@router.post("/leads/{lead_id}/lost-sale")
+def record_lost_sale(lead_id: int, payload: LostSaleCreate, db: Session = Depends(get_db)):
+    lead = get_lead_or_404(lead_id, db)
+    if lead.do_not_contact:
+        raise HTTPException(status_code=409, detail="An opted-out lead cannot be moved into an active sales disposition.")
+    lead.status = "lost"
+    db.add(ActionEvent(lead_id=lead.id, action_type="lost_sale_recorded", status="completed", details={"reason": payload.reason, "source": "human_sales_disposition"}))
+    db.commit()
+    return {"lead_id": lead.id, "status": "lost", "reason": payload.reason}
 
 @router.get("/leads/{lead_id}/events")
 def list_lead_events(lead_id: int, db: Session = Depends(get_db)):
@@ -197,6 +230,7 @@ def chat(lead_id: int, payload: ChatRequest, db: Session = Depends(get_db)):
                 cancelled += 1
         actions.append("opt_out_recorded")
         db.add(ActionEvent(lead_id=lead.id, action_type="opt_out_recorded", status="completed", details={"source": "chat", "cancelled_followups": cancelled}))
-    db.add(ActionEvent(lead_id=lead.id, action_type="conversation_turn", status="completed", details={"conversation_id": conversation.id, "assistant_reply_stored": True, "actions": actions}))
+    signals = classify_sales_signals(payload.message)
+    db.add(ActionEvent(lead_id=lead.id, action_type="conversation_turn", status="completed", details={"conversation_id": conversation.id, "assistant_reply_stored": True, "actions": actions, **signals}))
     db.commit()
     return ChatResponse(conversation_id=conversation.id, reply=reply, actions=actions)

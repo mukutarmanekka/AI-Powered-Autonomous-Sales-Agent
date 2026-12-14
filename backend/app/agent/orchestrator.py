@@ -1,4 +1,5 @@
 import json
+import time
 from datetime import datetime, timezone
 from openai import OpenAI
 from sqlalchemy.orm import Session
@@ -100,10 +101,37 @@ def execute_tool(name: str, args: dict, lead: Lead, db: Session) -> dict:
 
     raise ValueError(f"Unknown agent tool: {name}")
 
+def _record_ai_metrics(db: Session, lead: Lead, started_at: float, calls: int, usage: dict, status: str, error: str | None = None):
+    now = datetime.now(timezone.utc)
+    peak = now.weekday() < 5 and ((1 <= now.hour < 4) or (6 <= now.hour < 10))
+    multiplier = 2.0 if peak else 1.0
+    input_miss = max(0, usage["prompt_tokens"] - usage["cache_hit_tokens"])
+    cost = multiplier * ((input_miss * 0.15 + usage["cache_hit_tokens"] * 0.003 + usage["completion_tokens"] * 0.60) / 1_000_000)
+    details = {
+        "provider": "deepseek",
+        "model": settings.deepseek_model,
+        "status": status,
+        "latency_ms": round((time.perf_counter() - started_at) * 1000, 2),
+        "model_calls": calls,
+        "prompt_tokens": usage["prompt_tokens"],
+        "completion_tokens": usage["completion_tokens"],
+        "total_tokens": usage["prompt_tokens"] + usage["completion_tokens"],
+        "cache_hit_tokens": usage["cache_hit_tokens"],
+        "estimated_cost_usd": round(cost, 10),
+        "pricing_tier": "peak" if peak else "off_peak",
+        "pricing_note": "Estimated from published DeepSeek Flash rates; cache miss inferred as prompt minus cache-hit tokens.",
+    }
+    if error:
+        details["error"] = error[:500]
+    _event(db, lead, "ai_interaction_metrics", details)
+    db.commit()
+
 def run_agent(history: list[dict[str, str]], user_message: str, lead: Lead, db: Session) -> tuple[str, list[str]]:
     if not settings.deepseek_api_key:
         return fallback_reply(user_message), []
-    client = OpenAI(api_key=settings.deepseek_api_key, base_url="https://api.deepseek.com")
+    started_at = time.perf_counter()
+    calls = 0
+    usage = {"prompt_tokens": 0, "completion_tokens": 0, "cache_hit_tokens": 0}
     try:
         retrieved = search_products(user_message, 3)
         _event(db, lead, "product_knowledge_retrieved", {"query": user_message, "result_ids": [item["id"] for item in retrieved]})
@@ -118,10 +146,17 @@ def run_agent(history: list[dict[str, str]], user_message: str, lead: Lead, db: 
     messages.append({"role": "user", "content": user_message})
     executed = []
     try:
+        client = OpenAI(api_key=settings.deepseek_api_key, base_url="https://api.deepseek.com")
         for _ in range(3):
             response = client.chat.completions.create(model=settings.deepseek_model, messages=messages, tools=TOOLS, tool_choice="auto", temperature=0.2, extra_body={"thinking": {"type": "disabled"}})
+            calls += 1
+            if response.usage:
+                usage["prompt_tokens"] += int(response.usage.prompt_tokens or 0)
+                usage["completion_tokens"] += int(response.usage.completion_tokens or 0)
+                usage["cache_hit_tokens"] += int(getattr(response.usage, "prompt_cache_hit_tokens", 0) or 0)
             assistant_message = response.choices[0].message
             if not assistant_message.tool_calls:
+                _record_ai_metrics(db, lead, started_at, calls, usage, "success")
                 return assistant_message.content or fallback_reply(user_message), executed
             messages.append(assistant_message.model_dump(exclude_none=True))
             for call in assistant_message.tool_calls:
@@ -129,11 +164,20 @@ def run_agent(history: list[dict[str, str]], user_message: str, lead: Lead, db: 
                     arguments = json.loads(call.function.arguments or "{}")
                     result = execute_tool(call.function.name, arguments, lead, db)
                     executed.append(call.function.name)
+                    _event(db, lead, "agent_tool_execution", {"tool_name": call.function.name, "status": "success"})
+                    db.commit()
                 except Exception as exc:
                     db.rollback()
+                    db.add(ActionEvent(lead_id=lead.id, action_type="agent_tool_execution", status="failed", details={"tool_name": call.function.name, "status": "failed", "error": str(exc)[:500]}))
+                    db.commit()
                     result = {"ok": False, "error": str(exc)}
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(result, default=str)})
+        _record_ai_metrics(db, lead, started_at, calls, usage, "max_tool_iterations")
         return "I completed the available action checks. Please review the recorded results in the sales workspace.", executed
-    except Exception:
+    except Exception as exc:
         db.rollback()
+        try:
+            _record_ai_metrics(db, lead, started_at, calls, usage, "failed", str(exc))
+        except Exception:
+            db.rollback()
         return "I'm having trouble reaching the AI service right now. I can still share the locally stored Zoho CRM information, or you can use the verified sales actions in the workspace.", executed
