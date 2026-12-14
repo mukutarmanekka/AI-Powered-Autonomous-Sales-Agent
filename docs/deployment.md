@@ -1,36 +1,40 @@
-# Deployment Guide (Render)
+# Deployment Guide (Vercel + Render)
 
-The repository includes render.yaml for a two-service Render Blueprint and managed PostgreSQL database.
+The production topology uses Vercel for the Next.js frontend and Render for the persistent FastAPI backend and PostgreSQL database. The backend runs APScheduler, so it must run as a persistent web service rather than a serverless function.
 
-## Before deploying
+## 1. Deploy the backend and database on Render
 
-1. Push the project repository to GitHub. Keep it private until you decide whether the evaluator needs public access.
-2. Sign in to Render and connect the GitHub repository.
-3. Choose New → Blueprint and select this repository.
-4. Review the three resources: salespilot-db, salespilot-api and salespilot-web.
-5. Add DEEPSEEK_API_KEY as a secret in Render. Do not commit it or put it in source code.
-6. Deploy the Blueprint.
+1. Sign in to Render and connect the GitHub repository.
+2. Choose **New → Blueprint** and select this repository.
+3. Render reads the root `render.yaml` and provisions `salespilot-db` and `salespilot-api`.
+4. Set `DEEPSEEK_API_KEY` as a secret environment variable on `salespilot-api`. Keep it out of Git.
+5. Set `FRONTEND_ORIGIN` temporarily to the Vercel deployment origin after the frontend is deployed.
+6. Deploy and verify `https://<backend-host>/health` and `https://<backend-host>/ready`. The latter should report `scheduler_running: true`.
 
-## Connect the two web services
+## 2. Deploy the frontend on Vercel
 
-After Render creates the services, copy their assigned URLs and set:
+1. Sign in to Vercel and import `mukutarmanekka/AI-Powered-Autonomous-Sales-Agent`.
+2. Set the project **Root Directory** to `frontend`.
+3. Keep the framework preset as **Next.js** and use the detected build settings.
+4. Add the environment variable `NEXT_PUBLIC_API_URL` with the Render backend origin, including `https://` and excluding a trailing slash.
+5. Deploy the project.
 
-- Backend service FRONTEND_ORIGIN = the frontend URL, including https://
-- Frontend service NEXT_PUBLIC_API_URL = the backend URL, including https://
+## 3. Connect CORS
 
-Save the environment variables and redeploy both services. The backend health check is /health. Confirm /ready reports scheduler_running=true.
+1. Copy the production Vercel domain (for example, `https://<project>.vercel.app`).
+2. Set Render's `FRONTEND_ORIGIN` to that exact origin, including `https://` and excluding a trailing slash.
+3. Save and redeploy the backend.
+4. Test lead creation, chat, product retrieval, analytics, and follow-up flows from the public frontend.
 
-## Free-tier limitations
+## Important operational notes
 
-Render currently offers free web services and free Postgres for prototypes. Free web services spin down after 15 minutes of inactivity and can take about a minute to wake. Free Postgres is limited and expires 30 days after creation. Free services are not intended for production.
+- The browser-visible `NEXT_PUBLIC_API_URL` is public by design; never put secrets in `NEXT_PUBLIC_*` variables.
+- `DEEPSEEK_API_KEY` belongs only in Render's backend environment.
+- The backend scheduler runs inside the FastAPI process. A sleeping free Render instance cannot execute jobs while asleep. Render free web services may spin down after inactivity; free PostgreSQL has a limited lifetime. Use an always-on backend and durable database for dependable scheduled follow-ups and reporting.
+- The application does not send email or SMS. Follow-ups are in-app and consent-gated.
+- The app uses a single backend process for its in-process scheduler. Do not scale the backend to multiple instances without moving scheduled work to a dedicated singleton worker.
+- This guide describes configuration; deployment is complete only after both providers build successfully and the public end-to-end checks pass.
 
-Because the daily report and follow-up scheduler run inside the backend process, a sleeping free web service does not execute scheduled jobs while asleep. The app generates the current daily report at startup after waking. For reliable scheduled execution at a fixed time, use an always-on paid web service or a separately scheduled worker/cron service.
+## Local verification
 
-Official references:
-- Render Blueprint specification: https://render.com/docs/blueprint-spec
-- Render free instance limitations: https://render.com/docs/free
-- Render pricing: https://render.com/pricing
-
-## Deployment status
-
-The Blueprint and configuration are prepared locally. A public deployment is not complete until the repository is pushed to a Git provider, the Render account is connected, the secret and service URLs are configured, and health checks pass.
+Run the backend tests from `backend` with `pytest -q`; build the frontend from `frontend` with `npm run build`.
